@@ -1,15 +1,7 @@
-"""TrekTech web UI: pick a start and an end on the Texas Tech campus,
-optionally a step goal, and see the route each algorithm finds.
+"""TrekTech web app: pick a start, an end and an optional step goal on
+the Texas Tech campus map, and see the route each algorithm finds.
 
-Run from the repository root, then open the printed address:
-    python3 app.py            # http://127.0.0.1:8000
-    python3 app.py --port 8080
-
-Uses only the Python standard library plus this project's code: the
-map is drawn from the campus walking graph itself, so it works offline.
-On the first run with OSMnx installed and internet access, campus
-building names and the campus outline are downloaded once and saved in
-data/ (buildings.csv, campus_boundary.json).
+Run:  python3 app.py   then open http://127.0.0.1:8000
 """
 
 import argparse
@@ -52,7 +44,7 @@ WALKING_SPEED_M_PER_MIN = 80  # about 3 mph
 MAX_STEP_GOAL = 30_000
 
 
-# Models the UI can run. Each takes (graph, start, goal, target_m, weight).
+# Searches the app can run: (graph, start, goal, target_m, weight)
 
 SHORTEST_MODELS = {
     "dijkstra": ("Dijkstra", lambda G, s, t, m, w: dijkstra(G, s, t)),
@@ -74,10 +66,8 @@ STEP_MODELS = {
 
 
 class TracingGraph:
-    """Wraps a graph and records every node whose neighbors are looked
-    up, i.e. every node an algorithm expands. Forward lookups
-    (neighbors/successors) and backward lookups (predecessors) are kept
-    apart, so bidirectional and backward searches can be drawn."""
+    """Wraps the graph to record which nodes a search expands, so the
+    app can draw them. Backward searches are recorded separately."""
 
     def __init__(self, graph):
         self._graph = graph
@@ -103,10 +93,10 @@ class TracingGraph:
         return getattr(self._graph, name)
 
 
-# Campus data: walkway network, outline, buildings
+# Campus map data
 
 def _edge_coords(data, u_xy, v_xy):
-    """(lon, lat) points along an edge, using its curved geometry if any."""
+    """Points along an edge, following its real shape if it has one."""
     geom = data.get("geometry")
     if geom is None:
         return [u_xy, v_xy]
@@ -132,7 +122,7 @@ def shortest_edge_data(G, u, v):
 
 
 def route_coords(G, path):
-    """[[lat, lon], ...] following each edge's real shape."""
+    """Map coordinates for drawing a route."""
     points = []
     for u, v in zip(path, path[1:]):
         u_xy = (G.nodes[u]["x"], G.nodes[u]["y"])
@@ -148,7 +138,7 @@ def route_coords(G, path):
 
 
 def network_lines(G):
-    """Every walkway once (either direction), as [[lat, lon], ...] lines."""
+    """Every walkway once, for drawing the campus map."""
     seen = set()
     lines = []
     for u, v, data in G.edges(data=True):
@@ -164,7 +154,7 @@ def network_lines(G):
 
 
 def convex_hull(points):
-    """Monotone-chain convex hull of (x, y) points."""
+    """Outline around a set of points (convex hull)."""
     pts = sorted(set(points))
     if len(pts) < 3:
         return pts
@@ -191,13 +181,9 @@ def _osmnx_for_download():
     return ox
 
 
-def campus_boundary(G, offline=False, download=True):
-    """Campus outline as [[lat, lon], ...]: saved file, else OSMnx
-    download (saved for next time), else the hull of the walkway graph.
-    offline=True skips the file and the download (used by the tests)."""
-    if offline:
-        hull = convex_hull([(G.nodes[n]["x"], G.nodes[n]["y"]) for n in G.nodes])
-        return [[round(y, 6), round(x, 6)] for x, y in hull], "outline of the walkway network"
+def campus_boundary(G, download=True):
+    """Campus outline: the saved file, else a one-time download, else an
+    outline drawn around the walkway network."""
     if BOUNDARY_FILE.exists():
         return json.loads(BOUNDARY_FILE.read_text()), "OpenStreetMap campus outline"
     try:
@@ -220,10 +206,8 @@ def campus_boundary(G, offline=False, download=True):
     return [[round(y, 6), round(x, 6)] for x, y in hull], "outline of the walkway network"
 
 
-def campus_buildings(offline=False, download=True):
-    """Named campus buildings: saved CSV, else OSMnx download (saved)."""
-    if offline:
-        return []
+def campus_buildings(download=True):
+    """Campus building names: the saved file, else a one-time download."""
     if BUILDINGS_FILE.exists():
         with open(BUILDINGS_FILE, newline="") as f:
             return [{"name": r["name"], "lat": float(r["lat"]), "lon": float(r["lon"])}
@@ -274,12 +258,11 @@ def point_in_polygon(lat, lon, ring):
 
 
 def distance_to_ring_m(lat, lon, ring):
-    """Approximate meters from a point to the nearest edge of the outline."""
+    """Rough meters from a point to the campus outline."""
     k = 111_320
     kx = k * math.cos(math.radians(lat))
     best = float("inf")
     for (ay, ax), (by, bx) in zip(ring, ring[1:] + ring[:1]):
-        # work in local meters around the point
         x1, y1 = (ax - lon) * kx, (ay - lat) * k
         x2, y2 = (bx - lon) * kx, (by - lat) * k
         dx, dy = x2 - x1, y2 - y1
@@ -297,10 +280,10 @@ def on_campus(lat, lon, ring):
 
 
 class Campus:
-    def __init__(self, G, offline=False, download=True):
+    def __init__(self, G, download=True):
         self.G = G
-        self.boundary, self.boundary_source = campus_boundary(G, offline, download)
-        self.buildings = campus_buildings(offline, download)
+        self.boundary, self.boundary_source = campus_boundary(G, download)
+        self.buildings = campus_buildings(download)
         self.network = network_lines(G)
         self._node_xy = [(n, G.nodes[n]["y"], G.nodes[n]["x"]) for n in G.nodes]
         lat0 = sum(p[1] for p in self._node_xy) / len(self._node_xy)
@@ -493,8 +476,8 @@ class Handler(BaseHTTPRequestHandler):
                        {"error": f"The route search failed: {e.__class__.__name__}: {e}"})
 
 
-def make_server(G, host="127.0.0.1", port=8000, offline=False, download=True):
-    campus = Campus(G, offline, download)
+def make_server(G, host="127.0.0.1", port=8000, download=True):
+    campus = Campus(G, download)
     Handler.campus = campus
     Handler.info_json = json.dumps(campus.info()).encode()
     return ThreadingHTTPServer((host, port), Handler), campus

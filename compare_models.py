@@ -1,20 +1,7 @@
-"""Compare every TrekTech model on the same seeded campus routes.
+"""Run every model on the same 100 random campus routes and save the
+results (CSVs, summary.md and charts) in results/.
 
-Part 1, shortest routes: Dijkstra, Bidirectional Dijkstra, A* and
-Weighted A* (several weights), checked against the NetworkX baseline.
-
-Part 2, step goals: the via-point search and the step-goal Weighted A*
-variants, each asked for a walk of a given number of steps.
-
-Outputs (in results/):
-    shortest_routes.csv   one row per (route, model)
-    step_goals.csv        one row per (route, model)
-    summary.md            mean/median tables for the report
-    *.png                 charts for the report
-
-Usage (from the repository root):
-    python3 compare_models.py                 # 100 routes, seed 42
-    python3 compare_models.py --pairs 200 --seed 7
+Usage:  python3 compare_models.py   (options: --pairs, --seed)
 """
 
 import argparse
@@ -37,7 +24,7 @@ from common import (  # noqa: E402
     repeated_length_m,
     steps_to_distance,
 )
-from emmanuel import bidirectional_dijkstra, dijkstra, dijkstra_all, step_goal_via_point  # noqa: E402
+from emmanuel import bidirectional_dijkstra, dijkstra, step_goal_via_point  # noqa: E402
 from ebun import step_goal_a_star, weighted_a_star  # noqa: E402
 
 
@@ -64,8 +51,8 @@ STEP_MODELS = [
 # Route selection
 
 def choose_routes(G, n_pairs, seed, min_distance_m, stride_m):
-    """Seeded random (start, goal) pairs at least min_distance_m apart,
-    each with a step goal 1.25x-2.5x the shortest route's steps."""
+    """Random start/end pairs, each with a step goal 1.25-2.5x its
+    shortest route. The seed keeps the routes the same every run."""
     rng = random.Random(seed)
     nodes = list(G.nodes)
     routes, seen = [], set()
@@ -76,7 +63,6 @@ def choose_routes(G, n_pairs, seed, min_distance_m, stride_m):
         if (start, goal) in seen:
             continue
         seen.add((start, goal))
-        # Shortest distance from one full Dijkstra (also the NetworkX check later)
         shortest = dijkstra(G, start, goal).distance_m
         if shortest is None or shortest < min_distance_m:
             continue
@@ -87,8 +73,7 @@ def choose_routes(G, n_pairs, seed, min_distance_m, stride_m):
 
 
 def timed(fn, repeats):
-    """Run fn `repeats` times; keep the result with the fastest runtime
-    (all runs are identical apart from timing noise)."""
+    """Run fn a few times and keep the fastest run."""
     best = None
     for _ in range(repeats):
         result = fn()
@@ -174,7 +159,7 @@ def numbers(rows, model, field):
 
 
 def summarize(rows, models, fields):
-    """{model: {field: (mean, median)}} plus found/optimal counts."""
+    """Mean and median of each field, per model."""
     summary = {}
     for model in models:
         entry = {}
@@ -409,7 +394,7 @@ def main():
         step_rows, [m for m, _ in STEP_MODELS],
         ["abs_error_pct", "repeated_m", "runtime_ms", "nodes_expanded"])
 
-    # Sanity checks: optimal models must match NetworkX on every route
+    # The optimal models must match NetworkX on every route
     for model in ("Dijkstra", "Bidirectional Dijkstra", "A* (w=1.0)"):
         s = shortest_summary[model]
         assert s["optimal"] == s["n"], f"{model} was not optimal on every route"

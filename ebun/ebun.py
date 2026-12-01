@@ -1,3 +1,5 @@
+"""Weighted A* and the step-goal Weighted A* search."""
+
 import argparse
 import heapq
 import itertools
@@ -5,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-# Make common.py (in the repository root) importable
+# Lets this file import common.py from the repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common import (  # noqa: E402
@@ -26,16 +28,14 @@ from common import (  # noqa: E402
 
 
 def weighted_a_star(graph, start, goal, weight=1.5, heuristic=None):
-    # Weighted A*: f(n) = g(n) + weight * h(n)
-    # State is only the geographic node ID (atomic).
-    # weight = 1.0 is plain A*; larger weights search more greedily.
+    """Weighted A*: f = g + weight * h. weight = 1.0 is plain A*;
+    higher weights search fewer nodes but may return longer routes."""
     if heuristic is None:
         heuristic = straight_line_heuristic(graph, goal)
 
     start_time = time.perf_counter()
 
-    # Frontier entries: (f_score, tie_breaker, g_score, node_id)
-    # The tie breaker keeps heapq from ever comparing node IDs.
+    # Frontier entries: (f, tie breaker, g, node)
     tie = itertools.count()
     frontier = []
     heapq.heappush(frontier, (weight * heuristic(start), next(tie), 0.0, start))
@@ -48,16 +48,13 @@ def weighted_a_star(graph, start, goal, weight=1.5, heuristic=None):
     max_frontier_size = 1
 
     while frontier:
-        current_f, _, current_g, current_node = heapq.heappop(frontier)
+        _, _, current_g, current_node = heapq.heappop(frontier)
 
-        # Skip outdated queue entries (a shorter route to this node
-        # was found after this entry was pushed)
+        # Skip old entries for nodes we already reached more cheaply
         if current_g > g_score[current_node]:
             continue
-
         nodes_expanded += 1
 
-        # Check if goal is reached
         if current_node == goal:
             return SearchResult(
                 path=reconstruct_path(came_from, current_node),
@@ -68,9 +65,7 @@ def weighted_a_star(graph, start, goal, weight=1.5, heuristic=None):
                 max_frontier=max_frontier_size,
             )
 
-        # Expand neighbors
         for neighbor in graph.neighbors(current_node):
-            # Shortest of any parallel edges
             tentative_g = current_g + edge_length(graph, current_node, neighbor)
 
             if tentative_g < g_score.get(neighbor, float("inf")):
@@ -95,30 +90,16 @@ def weighted_a_star(graph, start, goal, weight=1.5, heuristic=None):
 def step_goal_a_star(graph, start, goal, target_m, weight=1.5,
                      heuristic="exact", bucket_m=10.0, max_expansions=200_000,
                      allow_revisits=None):
-    # Weighted A* over a FACTORED state for step goals.
-    #
-    # State:   (node, previous node, distance walked rounded to bucket_m)
-    # Actions: walk one edge to a node not already on this route
-    #          (the goal may be re-entered when start == goal, for loops;
-    #          see allow_revisits below for the fallback)
-    # Goal:    at `goal` having walked at least target_m
-    # Cost:    meters walked, so the search looks for the SHORTEST walk
-    #          that meets the step goal, i.e. the smallest overshoot
-    #
-    # h(s) = max(distance still needed to reach goal, meters still
-    #            needed for the step goal). Both are lower bounds on the
-    #            remaining walk, so h is admissible.
-    #   heuristic="exact":    distance to goal from one backward Dijkstra
-    #                         (its cost is included in the metrics)
-    #   heuristic="straight": straight-line distance (no precomputation)
-    #
-    # weight = 1.0 is plain A*; it is usually too slow for step goals,
-    # because very many different walks have about the right length.
-    #
-    # allow_revisits=None (default): first search (up to 50,000 expansions)
-    # without revisiting any node; if that fails (e.g. a loop from a dead end), search again
-    # allowing revisits but no immediate U-turns. Check repeated_m in the
-    # step report to see whether the route doubles back.
+    """Shortest walk from start to goal that is at least target_m long.
+
+    State: (node, previous node, distance walked in bucket_m steps).
+    Heuristic: the larger of the distance left to the goal and the meters
+    still needed for the step goal, so it never overestimates.
+    "exact" gets the distance left from one backward Dijkstra; "straight"
+    uses straight-line distance.
+    """
+    # First try without revisiting any node; if that fails (for example a
+    # loop from a dead end), retry allowing revisits but no U-turns.
     if allow_revisits is None:
         result = step_goal_a_star(graph, start, goal, target_m, weight, heuristic,
                                   bucket_m, min(max_expansions, 50_000),
@@ -153,8 +134,7 @@ def step_goal_a_star(graph, start, goal, target_m, weight=1.5,
     def h(node, walked):
         return max(goal_distance(node), target_m - walked)
 
-    # Every search node is a record (graph node, parent record, walked)
-    # so each route can be rebuilt exactly as it was walked.
+    # Each search node: (graph node, parent record, meters walked)
     records = [(start, None, 0.0)]
     best_walked = {(start, None, 0): 0.0}
 
@@ -165,8 +145,7 @@ def step_goal_a_star(graph, start, goal, target_m, weight=1.5,
             record_id = records[record_id][1]
         return False
 
-    # Frontier entries: (f, -walked, record_id)
-    # -walked breaks ties toward routes that have walked further.
+    # Frontier entries: (f, -walked, record id); ties favor longer walks
     frontier = [(weight * h(start, 0.0), 0.0, 0)]
 
     while frontier and nodes_expanded < max_expansions:
@@ -174,7 +153,7 @@ def step_goal_a_star(graph, start, goal, target_m, weight=1.5,
         node, parent_id, walked = records[record_id]
         prev = records[parent_id][0] if parent_id is not None else None
         if walked > best_walked[(node, prev, int(walked // bucket_m))]:
-            continue  # outdated queue entry
+            continue  # old entry
         nodes_expanded += 1
 
         if node == goal and walked >= target_m:
@@ -193,10 +172,10 @@ def step_goal_a_star(graph, start, goal, target_m, weight=1.5,
                 if neighbor == prev and not dead_end:
                     continue  # no immediate U-turns
             elif not (neighbor == goal == start) and on_route(record_id, neighbor):
-                continue  # never revisit a node on this route
-            new_walked = walked + edge_length(graph, node, neighbor)
+                continue  # already on this route
             if goal_distance(neighbor) is None:
-                continue  # cannot reach the goal from there
+                continue  # goal unreachable from there
+            new_walked = walked + edge_length(graph, node, neighbor)
             key = (neighbor, node, int(new_walked // bucket_m))
             if new_walked < best_walked.get(key, float("inf")):
                 best_walked[key] = new_walked
@@ -206,13 +185,13 @@ def step_goal_a_star(graph, start, goal, target_m, weight=1.5,
                 nodes_generated += 1
                 max_frontier_size = max(max_frontier_size, len(frontier))
 
-    # No route found (or search limit reached)
+    # No route found, or the search limit was reached
     return SearchResult(None, None, time.perf_counter() - start_time,
                         nodes_expanded, nodes_generated, max_frontier_size)
 
 
 def _distances_to(graph, goal):
-    # Backward Dijkstra: exact walking distance from every node to goal.
+    """Walking distance from every node to the goal (backward Dijkstra)."""
     distances = {goal: 0.0}
     frontier = [(0.0, goal)]
     expanded = generated = 0
@@ -266,7 +245,7 @@ if __name__ == "__main__":
         print("No valid path found between the start and goal nodes.")
         sys.exit(1)
 
-    # Compare against the NetworkX shortest distance
+    # Compare with the true shortest distance from NetworkX
     optimal = verify_against_networkx(G, start_node, goal_node)
     extra_pct = 100 * (result.distance_m - optimal) / optimal if optimal else 0.0
     print("\n--- COMPARISON WITH SHORTEST ROUTE ---")
@@ -274,7 +253,7 @@ if __name__ == "__main__":
     print(f"NetworkX Distance:    {optimal:.2f} meters")
     print(f"Extra Length:         {extra_pct:.2f}%")
     if args.weight <= 1.0:
-        # Plain A* with an admissible heuristic must be optimal
+        # Plain A* should always find the shortest route
         assert abs(result.distance_m - optimal) < 1e-6
         print("A* verification passed!")
 

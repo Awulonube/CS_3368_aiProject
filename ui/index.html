@@ -87,7 +87,7 @@
   .message { margin: 14px 0 0; font-size: 14px; min-height: 1.5em; }
   .message.error { color: var(--scarlet-dark); font-weight: 600; }
 
-  /* Result: the pedometer readout */
+  /* Results */
   .result { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
   .result[hidden] { display: none; }
   .route-name { font-size: 13px; color: var(--ink-2); margin: 0 0 2px; }
@@ -270,7 +270,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
-// Fixed colour per method (never reassigned), validated categorical order.
+// One fixed color per search method
 const MODEL_COLORS = {
   dijkstra: "#257de0", bidirectional: "#f47230", astar: "#00b894", weighted_astar: "#6a4ce2",
   via_point: "#257de0", step_astar: "#6a4ce2", step_astar_straight: "#f47230",
@@ -420,7 +420,7 @@ function drawExplored() {
   if (!coversMap(r.explored_backward)) draw(r.explored_backward, "#8a918c", 0.35, 2.2 * p);
   draw(r.explored_forward, color, coversMap(r.explored_forward) ? 0.22 : 0.5, 2.4 * p);
 }
-// A search that touched (almost) every node: say so instead of painting the whole map.
+// True when a search touched almost every node (not worth drawing)
 const coversMap = (pts) => pts.length >= 0.95 * state.info.nodes;
 function drawLegend() {
   const legend = $("legend");

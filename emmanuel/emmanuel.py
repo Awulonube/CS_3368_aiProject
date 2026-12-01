@@ -1,10 +1,12 @@
+"""Dijkstra, bidirectional Dijkstra and the via-point step-goal search."""
+
 import argparse
 import heapq
 import sys
 import time
 from pathlib import Path
 
-# Make common.py (in the repository root) importable
+# Lets this file import common.py from the repo root
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common import (  # noqa: E402
@@ -24,38 +26,26 @@ from common import (  # noqa: E402
 )
 
 
-# Implementing Dijkstra's Algorithm
-
 def dijkstra(graph, start, goal):
-
+    """Shortest route from start to goal."""
     start_time = time.perf_counter()
 
-    # Priority queue: (distance, node)
-    frontier = []
-    heapq.heappush(frontier, (0.0, start))
-
-    # Track shortest known distances
+    frontier = [(0.0, start)]  # (distance, node)
     distances = {start: 0.0}
-
-    # Track previous nodes
     came_from = {start: None}
 
-    # Performance metrics
     nodes_expanded = 0
     nodes_generated = 1
     max_frontier_size = 1
 
     while frontier:
-
         current_distance, current_node = heapq.heappop(frontier)
 
-        # Skip outdated queue entries
+        # Skip old entries for nodes we already reached more cheaply
         if current_distance > distances[current_node]:
             continue
-
         nodes_expanded += 1
 
-        # Check if destination is reached
         if current_node == goal:
             return SearchResult(
                 path=reconstruct_path(came_from, current_node),
@@ -66,15 +56,10 @@ def dijkstra(graph, start, goal):
                 max_frontier=max_frontier_size,
             )
 
-        # Expand neighboring nodes
         for neighbor in graph.neighbors(current_node):
-
-            # Shortest of any parallel edges
             tentative_distance = current_distance + edge_length(
                 graph, current_node, neighbor
             )
-
-            # Check whether the new path is better
             if tentative_distance < distances.get(neighbor, float("inf")):
                 distances[neighbor] = tentative_distance
                 came_from[neighbor] = current_node
@@ -93,17 +78,9 @@ def dijkstra(graph, start, goal):
     )
 
 
-# Dijkstra to every node (used by the step-goal search)
-
 def dijkstra_all(graph, source, reverse=False):
-    """Run Dijkstra until every reachable node is settled.
-
-    reverse=False: distances FROM source; parent[n] is the node before n.
-    reverse=True:  distances TO source (edges followed backwards);
-                   parent[n] is the next node on the way to source.
-
-    Returns (distances, parent, nodes_expanded, nodes_generated, max_frontier).
-    """
+    """Distances from source to every node (or to source if reverse=True).
+    Returns (distances, parent, nodes_expanded, nodes_generated, max_frontier)."""
     frontier = [(0.0, source)]
     distances = {source: 0.0}
     parent = {source: None}
@@ -136,19 +113,15 @@ def dijkstra_all(graph, source, reverse=False):
     return distances, parent, nodes_expanded, nodes_generated, max_frontier_size
 
 
-# Bidirectional Dijkstra
-
 def bidirectional_dijkstra(graph, start, goal):
-    """Search forward from start and backward from goal at the same time,
-    always growing the smaller frontier, and stop once no better meeting
-    point can exist (top of forward queue + top of backward queue >= best)."""
+    """Shortest route found by searching from both ends until they meet."""
     start_time = time.perf_counter()
 
     if start == goal:
         return SearchResult([start], 0.0, time.perf_counter() - start_time, 1, 1, 1)
 
     inf = float("inf")
-    distances = ({start: 0.0}, {goal: 0.0})      # 0 = forward, 1 = backward
+    distances = ({start: 0.0}, {goal: 0.0})  # index 0 = forward, 1 = backward
     parent = ({start: None}, {goal: None})
     frontiers = ([(0.0, start)], [(0.0, goal)])
 
@@ -159,9 +132,11 @@ def bidirectional_dijkstra(graph, start, goal):
     max_frontier_size = 2
 
     while frontiers[0] and frontiers[1]:
+        # Stop once no shorter meeting point is possible
         if frontiers[0][0][0] + frontiers[1][0][0] >= best:
             break
 
+        # Grow whichever side has the smaller frontier
         side = 0 if len(frontiers[0]) <= len(frontiers[1]) else 1
         current_distance, current_node = heapq.heappop(frontiers[side])
         if current_distance > distances[side][current_node]:
@@ -185,7 +160,7 @@ def bidirectional_dijkstra(graph, start, goal):
                 max_frontier_size = max(max_frontier_size,
                                         len(frontiers[0]) + len(frontiers[1]))
 
-            # Did the two searches meet at this neighbor?
+            # Both searches reached this node: a possible route
             if neighbor in distances[1 - side]:
                 total = distances[0][neighbor] + distances[1][neighbor]
                 if total < best:
@@ -197,7 +172,7 @@ def bidirectional_dijkstra(graph, start, goal):
         return SearchResult(None, None, runtime, nodes_expanded,
                             nodes_generated, max_frontier_size)
 
-    # start -> meeting node, then meeting node -> goal
+    # Join the two halves at the meeting node
     path = reconstruct_path(parent[0], meeting_node)
     node = parent[1][meeting_node]
     while node is not None:
@@ -208,22 +183,11 @@ def bidirectional_dijkstra(graph, start, goal):
                         nodes_generated, max_frontier_size)
 
 
-# Step goal: via-point method
-
 def step_goal_via_point(graph, start, goal, target_m,
                         candidates=25, overlap_penalty=0.5):
-    """Find a walk start -> w -> goal whose length is close to target_m.
-
-    1. Dijkstra from start gives d(start, w) for every node w.
-    2. Dijkstra backwards from goal gives d(w, goal) for every node w.
-    3. Rank every w by |d(start, w) + d(w, goal) - target_m|.
-    4. Of the best `candidates`, pick the route with the smallest
-       error + overlap_penalty * (meters walked twice), so the walk
-       does not just go out and back on the same street.
-
-    If target_m is shorter than the shortest route, the shortest route
-    is returned (a walk can't be shorter than that).
-    """
+    """Route start -> midpoint -> goal whose length is close to target_m.
+    Picks the midpoint whose two halves add up closest to the target,
+    with a penalty for streets walked twice."""
     start_time = time.perf_counter()
 
     from_start, parent_f, exp_f, gen_f, front_f = dijkstra_all(graph, start)
@@ -244,6 +208,7 @@ def step_goal_via_point(graph, start, goal, target_m,
             node = parent_b[node]
         return path
 
+    # A goal shorter than the shortest route just gets the shortest route
     shortest = from_start[goal]
     if target_m <= shortest:
         return metrics(route_through(goal), shortest)
@@ -302,7 +267,7 @@ if __name__ == "__main__":
     bi_result = bidirectional_dijkstra(G, start_node, goal_node)
     print_metrics("BIDIRECTIONAL DIJKSTRA METRICS", bi_result)
 
-    # Verify against NetworkX
+    # Check both against NetworkX
     expected_distance = verify_against_networkx(G, start_node, goal_node)
     print("\n--- VERIFICATION ---")
     print(f"Dijkstra Distance:       {result.distance_m:.2f} meters")

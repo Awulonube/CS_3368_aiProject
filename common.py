@@ -1,21 +1,5 @@
-"""Shared code for the TrekTech project.
-
-Everything both algorithms need lives here, so they always run on the
-same map, measure edges the same way, and return results in the same
-shape:
-
-- load_campus_graph()   one cached Texas Tech walking graph for everyone
-- edge_length()         shortest of any parallel edges between two nodes
-- straight_line_heuristic() / great_circle_m()   A* heuristic in meters
-- SearchResult          common return type for every search algorithm
-- default_test_pair()   the start/goal pair used in the slides
-- verify_against_networkx()  library baseline for checking distances
-- steps_to_distance() / step_report()   stride-based step counts and
-                        step-goal error for any route
-
-OSMnx is imported only inside load_campus_graph(), so the algorithms
-and tests can run on small hand-built graphs without it.
-"""
+"""Shared helpers for TrekTech: map loading, edge lengths, the A*
+heuristic, step conversion and a common result type for every search."""
 
 import math
 from pathlib import Path
@@ -28,7 +12,7 @@ import networkx as nx
 
 PLACE_NAME = "Texas Tech University, Lubbock, Texas, USA"
 
-# Used if the campus boundary download fails
+# Smaller area to try if the campus download fails
 FALLBACK_POINT = (33.5843, -101.8783)
 FALLBACK_DIST_M = 750
 
@@ -36,18 +20,11 @@ REPO_ROOT = Path(__file__).resolve().parent
 DATA_DIR = REPO_ROOT / "data"
 GRAPH_FILE = DATA_DIR / "texas_tech.graphml"
 
-# Mean Earth radius used by OSMnx, so our straight-line distances match
 EARTH_RADIUS_M = 6_371_009
 
 
-# Result type shared by every algorithm
-
 class SearchResult(NamedTuple):
-    """What every search returns.
-
-    It is a NamedTuple, so it can be used by name (result.distance_m)
-    or unpacked like a tuple.
-    """
+    """What every search returns."""
     path: Optional[list]
     distance_m: Optional[float]
     runtime_s: float
@@ -56,18 +33,9 @@ class SearchResult(NamedTuple):
     max_frontier: int
 
 
-# Loading the campus graph
-
 def load_campus_graph(force_download=False, verbose=True):
-    """Return the Texas Tech walking graph, restricted to its largest
-    strongly connected component so every node can reach every other.
-
-    The first run downloads from OpenStreetMap and saves
-    data/texas_tech.graphml; later runs load that file.
-
-    If OSMnx is not installed but the saved file exists, the file is
-    read with NetworkX alone, so the algorithms can still run.
-    """
+    """Load the campus walking graph from data/texas_tech.graphml
+    (downloading it first if missing) and keep its largest connected part."""
     try:
         import osmnx as ox
     except ImportError:
@@ -117,6 +85,7 @@ def load_campus_graph(force_download=False, verbose=True):
 
 
 def _largest_component(G, verbose=True):
+    # Keep only nodes that can all reach each other
     largest = max(nx.strongly_connected_components(G), key=len)
     G = G.subgraph(largest).copy()
 
@@ -128,8 +97,7 @@ def _largest_component(G, verbose=True):
 
 
 def read_graphml_without_osmnx(path):
-    """Read an OSMnx GraphML file with NetworkX only, converting the
-    fields the algorithms use (node IDs, x, y, length) like OSMnx does."""
+    """Read the saved map with NetworkX when OSMnx isn't installed."""
     G = nx.read_graphml(path, force_multigraph=True)
     G = nx.relabel_nodes(G, {n: int(n) for n in G.nodes}, copy=True)
     for _, data in G.nodes(data=True):
@@ -141,27 +109,20 @@ def read_graphml_without_osmnx(path):
 
 
 def default_test_pair(G):
-    """The start/goal pair used in the slides: first and last node
-    of the connected campus graph."""
+    """Start and end nodes used for the demo route."""
     nodes = list(G.nodes)
     return nodes[0], nodes[-1]
 
 
-# Edge costs and heuristic
-
 def edge_length(G, u, v):
-    """Walking length in meters from u to v.
-
-    OSM graphs can have several parallel edges between the same two
-    nodes, so always take the shortest one.
-    """
+    """Meters from u to v, using the shortest edge if there are several."""
     if G.is_multigraph():
         return min(data["length"] for data in G[u][v].values())
     return G[u][v]["length"]
 
 
 def great_circle_m(lat1, lon1, lat2, lon2):
-    """Straight-line (great-circle) distance in meters (haversine)."""
+    """Straight-line distance in meters between two lat/lon points."""
     phi1, phi2 = math.radians(lat1), math.radians(lat2)
     d_phi = phi2 - phi1
     d_lambda = math.radians(lon2 - lon1)
@@ -171,11 +132,8 @@ def great_circle_m(lat1, lon1, lat2, lon2):
 
 
 def straight_line_heuristic(G, goal):
-    """Return h(node): straight-line meters from node to goal.
-
-    Admissible, since no walking path is shorter than a straight line.
-    Values are cached so each node is only computed once per search.
-    """
+    """A* heuristic: straight-line meters from a node to the goal.
+    Never overestimates, since no path is shorter than a straight line."""
     goal_y = G.nodes[goal]["y"]
     goal_x = G.nodes[goal]["x"]
     cache = {}
@@ -189,11 +147,8 @@ def straight_line_heuristic(G, goal):
     return h
 
 
-# Helpers shared by the algorithms
-
 def reconstruct_path(came_from, current):
-    """Follow came_from links back to the start and return the path
-    from start to current."""
+    """Walk the came_from links back to the start."""
     path = [current]
     while came_from[current] is not None:
         current = came_from[current]
@@ -203,23 +158,22 @@ def reconstruct_path(came_from, current):
 
 
 def path_length_m(G, path):
-    """Total walking length of a path, re-measured edge by edge."""
+    """Total length of a path in meters."""
     return sum(edge_length(G, u, v) for u, v in zip(path, path[1:]))
 
 
 def verify_against_networkx(G, start, goal):
-    """Shortest distance from NetworkX: the library baseline."""
+    """Shortest distance from NetworkX, used to check our results."""
     return nx.shortest_path_length(G, source=start, target=goal, weight="length")
 
 
-# Steps and step goals
+# Steps
 
-# Average walking stride (about 2.5 ft). Users can override it.
 DEFAULT_STRIDE_M = 0.76
 
 
 def stride_from_height(height_cm):
-    """Rule-of-thumb stride length: about 41.4% of height."""
+    """Rough stride length: about 41% of height."""
     return 0.414 * height_cm / 100
 
 
@@ -232,8 +186,7 @@ def steps_to_distance(steps, stride_m=DEFAULT_STRIDE_M):
 
 
 def repeated_length_m(G, path):
-    """Meters of the route that walk a street segment already walked
-    (in either direction). 0 means the route never doubles back."""
+    """Meters of the route that repeat a street already walked."""
     seen = set()
     repeated = 0.0
     for u, v in zip(path, path[1:]):
@@ -248,13 +201,13 @@ class StepReport(NamedTuple):
     distance_m: float
     steps: float
     target_steps: Optional[float]
-    step_error: Optional[float]        # steps walked minus the goal
-    step_error_pct: Optional[float]    # step_error as % of the goal
+    step_error: Optional[float]
+    step_error_pct: Optional[float]
     repeated_m: float
 
 
 def step_report(G, path, stride_m=DEFAULT_STRIDE_M, target_steps=None):
-    """Turn a route into steps, and compare it with a step goal."""
+    """Steps for a route, and how far it is from the step goal."""
     distance = path_length_m(G, path)
     steps = distance_to_steps(distance, stride_m)
     error = error_pct = None
@@ -276,7 +229,7 @@ def print_step_report(report, stride_m=DEFAULT_STRIDE_M):
 
 
 def print_metrics(title, result):
-    """Print the metrics in the same format for every algorithm."""
+    """Print search metrics in a consistent format."""
     print(f"\n--- {title} ---")
     print(f"Run Time:          {result.runtime_s:.6f} seconds")
     print(f"Nodes Expanded:    {result.nodes_expanded}")
