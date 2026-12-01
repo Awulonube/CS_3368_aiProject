@@ -6,7 +6,7 @@ Texas Tech University
 
 Project Overview
 
-TrekTech is an AI pathfinding project designed to encourage physical activity among college students by exploring walking routes between campus locations.
+TrekTech is an AI **pathfinding** project designed to encourage physical activity among college students by exploring walking routes between campus locations.
 
 The project compares two pathfinding algorithms using Texas Tech University's walking network obtained through OpenStreetMap.
 

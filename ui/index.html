@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrekTech: Texas Tech step-goal routes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #f3f5f0;        /* map paper */
+    --panel: #ffffff;
+    --ink: #1f2421;          /* text */
+    --ink-2: #5b625e;        /* secondary text */
+    --line: #d9ddd6;         /* rules, inputs */
+    --walkway: #b9c0b6;      /* the campus network */
+    --scarlet: #cc0000;      /* Texas Tech scarlet: the route */
+    --scarlet-dark: #a30000;
+    --focus: #1f6feb;
+    --sans: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --numerals: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 15px/1.5 var(--sans);
+    color: var(--ink);
+    background: var(--paper);
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    height: 100vh;
+  }
+
+  /* Panel */
+  .panel {
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+    padding: 24px 24px 32px;
+  }
+  .panel h1 {
+    font-size: 26px; line-height: 1.1; margin: 0 0 6px;
+    letter-spacing: -0.01em;
+  }
+  .panel h1 span { color: var(--scarlet); }
+  .intro { margin: 0 0 22px; color: var(--ink-2); max-width: 32ch; }
+
+  form { display: grid; gap: 16px; }
+  .field { display: grid; gap: 6px; }
+  label, .label { font-weight: 600; font-size: 14px; }
+  .hint { font-size: 13px; color: var(--ink-2); margin: 0; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  input[type=text], input[type=number], select {
+    font: inherit; color: inherit; width: 100%;
+    padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px;
+    background: #fff;
+  }
+  input:focus-visible, select:focus-visible, button:focus-visible, tr:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+  }
+  .pick {
+    font: inherit; font-size: 13px; font-weight: 600;
+    padding: 9px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    white-space: nowrap;
+  }
+  .pick[aria-pressed=true] { border-color: var(--ink); background: var(--ink); color: #fff; }
+  .pin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+  .pin.start { background: #fff; border: 3px solid var(--ink); }
+  .pin.end { background: var(--ink); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .weight-row { display: grid; grid-template-columns: 1fr 44px; gap: 10px; align-items: center; }
+  input[type=range] { width: 100%; accent-color: var(--ink); }
+  output { font-family: var(--numerals); font-size: 20px; font-weight: 600; text-align: right; }
+  .checks { display: grid; gap: 8px; }
+  .checks label { font-weight: 500; display: flex; gap: 8px; align-items: center; }
+  .checks input { width: 16px; height: 16px; accent-color: var(--ink); margin: 0; }
+  .go {
+    font: inherit; font-weight: 700; font-size: 16px;
+    padding: 12px 16px; border: 0; border-radius: 6px; cursor: pointer;
+    background: var(--scarlet); color: #fff;
+  }
+  .go:hover { background: var(--scarlet-dark); }
+  .go:disabled { background: #b7bdb8; cursor: progress; }
+  .message { margin: 14px 0 0; font-size: 14px; min-height: 1.5em; }
+  .message.error { color: var(--scarlet-dark); font-weight: 600; }
+
+  /* Result: the pedometer readout */
+  .result { margin-top: 22px; border-top: 1px solid var(--line); padding-top: 18px; }
+  .result[hidden] { display: none; }
+  .route-name { font-size: 13px; color: var(--ink-2); margin: 0 0 2px; }
+  .readout { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+  .readout .big {
+    font-family: var(--numerals); font-weight: 600;
+    font-size: 64px; line-height: 0.95; letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .readout .unit { font-size: 18px; font-weight: 600; }
+  .goal { margin: 12px 0 0; }
+  .track { height: 8px; border-radius: 4px; background: #e8ebe6; position: relative; overflow: visible; }
+  .track .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--scarlet); }
+  .track .mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .goal p { margin: 6px 0 0; font-size: 14px; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 16px 0 0; }
+  .facts div { border-left: 2px solid var(--line); padding-left: 10px; }
+  .facts dt { font-size: 12px; color: var(--ink-2); }
+  .facts dd { margin: 0; font-family: var(--numerals); font-size: 22px; font-weight: 600; }
+  .search-note { font-size: 13px; color: var(--ink-2); margin: 12px 0 0; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 13px; }
+  caption { text-align: left; font-weight: 600; font-size: 14px; padding-bottom: 6px; }
+  th { text-align: right; font-weight: 600; color: var(--ink-2); padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: right; padding: 7px 4px; border-bottom: 1px solid #eef0ec; font-variant-numeric: tabular-nums; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #f6f7f4; }
+  tbody tr[aria-selected=true] { background: #f1f2ee; font-weight: 600; }
+  .swatch { display: inline-block; width: 14px; height: 4px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+  /* Map */
+  .map { position: relative; overflow: hidden; }
+  #map { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+  #map.panning { cursor: grabbing; }
+  .network path { fill: none; stroke: var(--walkway); stroke-linecap: round; stroke-linejoin: round; }
+  .boundary { fill: rgba(255,255,255,0.55); stroke: var(--ink); stroke-dasharray: 6 5; }
+  .building circle { fill: #fff; stroke: var(--ink-2); }
+  .building text { font: 600 11px var(--sans); fill: var(--ink-2); paint-order: stroke; stroke: var(--paper); stroke-width: 3px; }
+  .routes path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .map-tools { position: absolute; right: 16px; top: 16px; display: grid; gap: 6px; }
+  .map-tools button {
+    width: 36px; height: 36px; font: 600 18px var(--sans); cursor: pointer;
+    background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .map-hint {
+    position: absolute; left: 16px; bottom: 16px; margin: 0;
+    background: rgba(255,255,255,0.92); border: 1px solid var(--line); border-radius: 6px;
+    padding: 8px 12px; font-size: 13px; max-width: 46ch;
+  }
+  .legend {
+    position: absolute; right: 16px; bottom: 16px; margin: 0; padding: 10px 12px;
+    background: rgba(255,255,255,0.92); border: 1px solid var(--line); border-radius: 6px;
+    font-size: 12px; display: grid; gap: 4px;
+  }
+  .legend[hidden] { display: none; }
+  .legend span { display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+
+  @media (max-width: 860px) {
+    body { grid-template-columns: 1fr; grid-template-rows: 55vh auto; height: auto; }
+    .map { grid-row: 1; height: 55vh; }
+    .panel { grid-row: 2; border-right: 0; border-top: 1px solid var(--line); }
+    .legend { display: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .track .fill { transition: width 400ms ease-out; }
+  }
+</style>
+</head>
+<body>
+<aside class="panel">
+  <h1>Trek<span>Tech</span></h1>
+  <p class="intro">Walking routes across Texas Tech, sized to your step goal.</p>
+
+  <form id="plan" novalidate>
+    <div class="field">
+      <label for="from-name"><span class="pin start" aria-hidden="true"></span>From</label>
+      <div class="row">
+        <input id="from-name" type="text" list="buildings" autocomplete="off"
+               placeholder="Building, or click the map">
+        <button type="button" class="pick" id="pick-from" aria-pressed="false">Pick on map</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="to-name"><span class="pin end" aria-hidden="true"></span>To</label>
+      <div class="row">
+        <input id="to-name" type="text" list="buildings" autocomplete="off"
+               placeholder="Building, or click the map">
+        <button type="button" class="pick" id="pick-to" aria-pressed="false">Pick on map</button>
+      </div>
+    </div>
+    <datalist id="buildings"></datalist>
+
+    <div class="field">
+      <label for="steps">Step goal (optional)</label>
+      <input id="steps" type="number" min="100" max="30000" step="100" placeholder="e.g. 3000">
+      <p class="hint">Leave empty for the shortest route. Use the same spot for From and To to get a loop.</p>
+    </div>
+
+    <div class="split">
+      <div class="field">
+        <label for="stride-mode">Stride</label>
+        <select id="stride-mode">
+          <option value="default">Average</option>
+          <option value="height">From height</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="field" id="stride-value-field">
+        <label for="stride-value" id="stride-value-label">Stride (m)</label>
+        <input id="stride-value" type="number" step="0.01" min="0.3" max="1.5" disabled>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="model">Search method</label>
+      <select id="model"></select>
+    </div>
+    <div class="field" id="weight-field">
+      <label for="weight">Heuristic weight</label>
+      <div class="weight-row">
+        <input id="weight" type="range" min="1" max="3" step="0.1" value="1.5">
+        <output id="weight-out" for="weight">1.5</output>
+      </div>
+      <p class="hint">1.0 is plain A*. Higher weights search fewer nodes but may walk farther.</p>
+    </div>
+
+    <div class="checks">
+      <label><input id="compare" type="checkbox"> Compare every method</label>
+      <label><input id="explored" type="checkbox" checked> Show the nodes each search explored</label>
+    </div>
+
+    <button class="go" id="go" type="submit">Find route</button>
+  </form>
+  <p class="message" id="message" role="status" aria-live="polite"></p>
+
+  <section class="result" id="result" hidden aria-labelledby="route-name">
+    <p class="route-name" id="route-name"></p>
+    <p class="readout"><span class="big" id="steps-out">0</span><span class="unit">steps</span></p>
+    <div class="goal" id="goal" hidden>
+      <div class="track" aria-hidden="true"><div class="fill" id="goal-fill"></div><div class="mark" id="goal-mark"></div></div>
+      <p id="goal-text"></p>
+    </div>
+    <dl class="facts">
+      <div><dt>Distance</dt><dd id="distance-out"></dd></div>
+      <div><dt>Walk</dt><dd id="minutes-out"></dd></div>
+      <div><dt>Walked twice</dt><dd id="repeat-out"></dd></div>
+    </dl>
+    <p class="search-note" id="search-note"></p>
+    <table id="compare-table" hidden>
+      <caption>Every method on this route</caption>
+      <thead><tr><th scope="col">Method</th><th scope="col">Steps</th><th scope="col" id="col-diff">Extra</th><th scope="col">Nodes</th><th scope="col">ms</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</aside>
+
+<main class="map">
+  <svg id="map" role="img" aria-label="Map of the Texas Tech walking network. Click to place the start and end points.">
+    <g id="viewport">
+      <path id="boundary" class="boundary"></path>
+      <g class="network"><path id="network"></path></g>
+      <g id="explored-layer"></g>
+      <g id="buildings-layer"></g>
+      <g class="routes" id="routes-layer"></g>
+      <g id="markers-layer"></g>
+    </g>
+  </svg>
+  <div class="map-tools">
+    <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+    <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
+    <button type="button" id="zoom-reset" aria-label="Show the whole campus">&#x2922;</button>
+  </div>
+  <p class="map-hint" id="map-hint">Loading the campus walking network&hellip;</p>
+  <div class="legend" id="legend" hidden></div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Fixed colour per method (never reassigned), validated categorical order.
+const MODEL_COLORS = {
+  dijkstra: "#257de0", bidirectional: "#f47230", astar: "#00b894", weighted_astar: "#6a4ce2",
+  via_point: "#257de0", step_astar: "#6a4ce2", step_astar_straight: "#f47230",
+};
+const SCARLET = "#cc0000";
+
+const state = {
+  info: null, project: null, view: null, full: null,
+  start: null, goal: null,          // {lat, lon, name?}
+  picking: null,                    // "start" | "goal" | null
+  result: null, selected: null,
+  buildingsByName: new Map(),
+};
+
+// ---------- projection & view ----------
+function makeProjection(lines) {
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  for (const line of lines) for (const [lat, lon] of line) {
+    if (lat < minLat) minLat = lat; if (lat > maxLat) maxLat = lat;
+    if (lon < minLon) minLon = lon; if (lon > maxLon) maxLon = lon;
+  }
+  const lat0 = (minLat + maxLat) / 2, lon0 = (minLon + maxLon) / 2;
+  const k = 111320, kx = k * Math.cos(lat0 * Math.PI / 180);   // meters per degree
+  const toXY = (lat, lon) => [(lon - lon0) * kx, (lat0 - lat) * k];
+  const toLatLon = (x, y) => [lat0 - y / k, lon0 + x / kx];
+  const [x1, y1] = toXY(maxLat, minLon), [x2, y2] = toXY(minLat, maxLon);
+  const pad = Math.max(x2 - x1, y2 - y1) * 0.05;
+  return { toXY, toLatLon, box: { x: x1 - pad, y: y1 - pad, w: x2 - x1 + 2 * pad, h: y2 - y1 + 2 * pad } };
+}
+function pathFrom(lines, closed) {
+  let d = "";
+  for (const line of lines) {
+    line.forEach(([lat, lon], i) => {
+      const [x, y] = state.project.toXY(lat, lon);
+      d += (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    });
+    if (closed) d += "Z";
+  }
+  return d;
+}
+function setView(v) {
+  state.view = v;
+  $("map").setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+  // keep strokes and markers the same size on screen while zooming
+  const px = v.w / $("map").clientWidth || 1;
+  document.documentElement.style.setProperty("--px", px);
+  $("network").style.strokeWidth = 1.4 * px;
+  $("boundary").style.strokeWidth = 1.2 * px;
+  drawMarkers(); drawRoutes(); drawExplored(); drawBuildings();
+}
+function fitView() {
+  const b = state.project.box, svg = $("map");
+  const aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
+  let w = b.w, h = b.h;
+  if (w / h < aspect) w = h * aspect; else h = w / aspect;
+  setView({ x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h });
+}
+function fitTo(points) {
+  if (!points.length) return;
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const [lat, lon] of points) {
+    const [x, y] = state.project.toXY(lat, lon);
+    x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y);
+  }
+  const svg = $("map"), aspect = svg.clientWidth / Math.max(1, svg.clientHeight);
+  let w = Math.max(x2 - x1, 500) * 1.35, h = Math.max(y2 - y1, 350) * 1.35;
+  if (w / h < aspect) w = h * aspect; else h = w / aspect;
+  setView({ x: (x1 + x2 - w) / 2, y: (y1 + y2 - h) / 2, w, h });
+}
+function zoomAt(factor, cx, cy) {
+  const v = state.view;
+  const w = Math.min(Math.max(v.w * factor, 80), state.project.box.w * 3);
+  const f = w / v.w, h = v.h * f;
+  setView({ x: cx - (cx - v.x) * f, y: cy - (cy - v.y) * f, w, h });
+}
+function svgPoint(evt) {
+  const r = $("map").getBoundingClientRect(), v = state.view;
+  return [v.x + (evt.clientX - r.left) / r.width * v.w, v.y + (evt.clientY - r.top) / r.height * v.h];
+}
+const px = () => state.view.w / $("map").clientWidth;
+
+// ---------- drawing ----------
+function el(tag, attrs, parent) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+function drawMarkers() {
+  const layer = $("markers-layer"); layer.replaceChildren();
+  const p = px();
+  for (const [which, place] of [["start", state.start], ["goal", state.goal]]) {
+    if (!place) continue;
+    const [x, y] = state.project.toXY(place.lat, place.lon);
+    el("circle", { cx: x, cy: y, r: 9 * p, fill: which === "start" ? "#fff" : "#1f2421",
+                   stroke: "#1f2421", "stroke-width": 3.5 * p }, layer);
+  }
+}
+function drawBuildings() {
+  const layer = $("buildings-layer"); layer.replaceChildren();
+  if (!state.info || !state.info.buildings.length) return;
+  const p = px(), showLabels = state.view.w < state.project.box.w * 0.55;
+  for (const b of state.info.buildings) {
+    const [x, y] = state.project.toXY(b.lat, b.lon);
+    const g = el("g", { class: "building" }, layer);
+    el("circle", { cx: x, cy: y, r: 3 * p, "stroke-width": 1 * p }, g);
+    if (showLabels) {
+      const t = el("text", { x: x + 6 * p, y: y + 4 * p, "font-size": 11 * p, "stroke-width": 3 * p }, g);
+      t.textContent = b.name;
+    }
+  }
+}
+function visibleRoutes() {
+  if (!state.result) return [];
+  const found = state.result.routes.filter((r) => r.found);
+  return state.result.routes.length > 1 ? found : found.slice(0, 1);
+}
+function routeColor(r) { return state.result.routes.length > 1 ? MODEL_COLORS[r.key] : SCARLET; }
+function drawRoutes() {
+  const layer = $("routes-layer"); layer.replaceChildren();
+  const p = px();
+  const routes = visibleRoutes();
+  // selected route last, so it is drawn on top
+  routes.sort((a, b) => (a.key === state.selected) - (b.key === state.selected));
+  for (const r of routes) {
+    const selected = r.key === state.selected;
+    const d = pathFrom([r.coords]);
+    el("path", { d, stroke: "#fff", "stroke-width": (selected ? 9 : 6) * p, opacity: 0.9 }, layer);
+    el("path", { d, stroke: routeColor(r), "stroke-width": (selected ? 5 : 3) * p,
+                 opacity: selected || routes.length === 1 ? 1 : 0.55 }, layer);
+  }
+}
+function drawExplored() {
+  const layer = $("explored-layer"); layer.replaceChildren();
+  if (!state.result || !$("explored").checked) return;
+  const r = state.result.routes.find((x) => x.key === state.selected);
+  if (!r) return;
+  const p = px(), color = routeColor(r);
+  const draw = (pts, fill, opacity, radius) => {
+    let d = "";
+    for (const [lat, lon] of pts) {
+      const [x, y] = state.project.toXY(lat, lon);
+      d += `M${(x - radius).toFixed(1)} ${y.toFixed(1)}a${radius} ${radius} 0 1 0 ${2 * radius} 0a${radius} ${radius} 0 1 0 ${-2 * radius} 0`;
+    }
+    el("path", { d, fill, opacity }, layer);
+  };
+  if (!coversMap(r.explored_backward)) draw(r.explored_backward, "#8a918c", 0.35, 2.2 * p);
+  draw(r.explored_forward, color, coversMap(r.explored_forward) ? 0.22 : 0.5, 2.4 * p);
+}
+// A search that touched (almost) every node: say so instead of painting the whole map.
+const coversMap = (pts) => pts.length >= 0.95 * state.info.nodes;
+function drawLegend() {
+  const legend = $("legend");
+  const r = state.result && state.result.routes.find((x) => x.key === state.selected);
+  if (!r || !$("explored").checked) { legend.hidden = true; return; }
+  const color = routeColor(r);
+  const rows = [`<div><span class="swatch" style="background:${color}"></span>${escapeHtml(r.model)} route</div>`];
+  if (r.explored_forward.length) rows.push(`<div><span class="dot" style="background:${color};opacity:.6"></span>Nodes it explored (${fmt(r.explored_forward.length)})</div>`);
+  if (coversMap(r.explored_backward)) rows.push(`<div>Plus one backward pass over the whole map (${fmt(r.explored_backward.length)} nodes)</div>`);
+  else if (r.explored_backward.length) rows.push(`<div><span class="dot" style="background:#8a918c;opacity:.6"></span>Explored backward from the end (${fmt(r.explored_backward.length)})</div>`);
+  legend.innerHTML = rows.join("");
+  legend.hidden = false;
+}
+
+// ---------- form ----------
+const fmt = (n, d = 0) => Number(n).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function say(text, isError) {
+  $("message").textContent = text || "";
+  $("message").className = "message" + (isError ? " error" : "");
+}
+function hasStepGoal() { return $("steps").value.trim() !== ""; }
+function fillModels() {
+  const models = hasStepGoal() ? state.info.step_models : state.info.shortest_models;
+  const keep = $("model").value;
+  $("model").replaceChildren(...Object.entries(models).map(([k, v]) => new Option(v, k)));
+  if (models[keep]) $("model").value = keep;
+  else if (hasStepGoal()) $("model").value = "via_point";
+  else $("model").value = "weighted_astar";
+  updateWeightField();
+}
+function updateWeightField() {
+  const usesWeight = $("compare").checked || ["weighted_astar", "step_astar", "step_astar_straight"].includes($("model").value);
+  $("weight-field").hidden = !usesWeight;
+  $("model").disabled = $("compare").checked;
+}
+function updateStrideField() {
+  const mode = $("stride-mode").value, input = $("stride-value");
+  input.disabled = mode === "default";
+  if (mode === "default") { $("stride-value-label").textContent = "Stride (m)"; input.value = state.info ? state.info.default_stride_m : 0.76; }
+  if (mode === "height") { $("stride-value-label").textContent = "Height (cm)"; input.min = 100; input.max = 230; input.step = 1; input.value = input.dataset.height || 175; }
+  if (mode === "custom") { $("stride-value-label").textContent = "Stride (m)"; input.min = 0.3; input.max = 1.5; input.step = 0.01; input.value = input.dataset.stride || 0.76; }
+}
+function setPicking(which) {
+  state.picking = state.picking === which ? null : which;
+  $("pick-from").setAttribute("aria-pressed", state.picking === "start");
+  $("pick-to").setAttribute("aria-pressed", state.picking === "goal");
+  updateHint();
+}
+function updateHint() {
+  const hint = $("map-hint");
+  if (state.picking === "start") hint.textContent = "Click the map to place the start.";
+  else if (state.picking === "goal") hint.textContent = "Click the map to place the end.";
+  else if (!state.start) hint.textContent = "Click the map to place the start, or type a building name.";
+  else if (!state.goal) hint.textContent = "Click the map to place the end.";
+  else hint.textContent = "Scroll to zoom, drag to move. Click again to move the end point.";
+}
+function placeFromMap(lat, lon) {
+  const which = state.picking || (!state.start ? "start" : "goal");
+  const place = { lat, lon };
+  state[which] = place;
+  (which === "start" ? $("from-name") : $("to-name")).value = `Map point ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+  state.picking = null;
+  $("pick-from").setAttribute("aria-pressed", false);
+  $("pick-to").setAttribute("aria-pressed", false);
+  drawMarkers(); updateHint();
+}
+function placeFromName(which, input) {
+  const b = state.buildingsByName.get(input.value.trim().toLowerCase());
+  if (b) { state[which] = { lat: b.lat, lon: b.lon, name: b.name }; drawMarkers(); updateHint(); }
+}
+
+function requestBody() {
+  const body = { start: state.start, goal: state.goal, model: $("model").value,
+                 compare: $("compare").checked, weight: Number($("weight").value) };
+  if (hasStepGoal()) body.steps = $("steps").value;
+  const mode = $("stride-mode").value, v = $("stride-value").value;
+  if (mode === "height") body.height_cm = v;
+  if (mode === "custom") body.stride_m = v;
+  return body;
+}
+async function findRoute(evt) {
+  evt.preventDefault();
+  if (!state.start || !state.goal) {
+    say(!state.start ? "Choose where you're starting: type a building or click the map." :
+                       "Choose where you're going: type a building or click the map.", true);
+    return;
+  }
+  $("go").disabled = true; say("Finding your route…");
+  try {
+    const res = await fetch("/api/route", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify(requestBody()) });
+    const data = await res.json();
+    if (!res.ok) { say(data.error || "The route search failed.", true); return; }
+    state.result = data;
+    const first = data.routes.find((r) => r.found);
+    state.selected = first ? first.key : null;
+    state.start = { ...state.start, lat: data.start.lat, lon: data.start.lon };
+    state.goal = { ...state.goal, lat: data.goal.lat, lon: data.goal.lon };
+    say(first ? "" : "No walking route connects those two points. Try spots on a walkway.", !first);
+    render();
+    fitTo(visibleRoutes().flatMap((x) => x.coords));
+  } catch (e) {
+    say("Can't reach the TrekTech server. Check that python3 app.py is still running.", true);
+  } finally {
+    $("go").disabled = false;
+  }
+}
+
+// ---------- results ----------
+function render() {
+  const data = state.result;
+  const r = data && data.routes.find((x) => x.key === state.selected);
+  $("result").hidden = !r;
+  drawRoutes(); drawExplored(); drawMarkers(); drawLegend();
+  if (!r) return;
+
+  $("route-name").textContent = r.model;
+  $("steps-out").textContent = fmt(r.steps);
+  $("distance-out").textContent = r.distance_m >= 1000 ? `${fmt(r.distance_m / 1000, 2)} km` : `${fmt(r.distance_m)} m`;
+  $("minutes-out").textContent = `${fmt(Math.max(1, Math.round(r.minutes)))} min`;
+  $("repeat-out").textContent = `${fmt(r.repeated_m)} m`;
+
+  const goal = $("goal");
+  if (data.step_goal) {
+    goal.hidden = false;
+    const max = Math.max(r.steps, data.step_goal) * 1.08;
+    $("goal-fill").style.width = `${(r.steps / max) * 100}%`;
+    $("goal-mark").style.left = `${(data.step_goal / max) * 100}%`;
+    const sign = r.step_error > 0 ? "+" : "";
+    let text = `Goal: ${fmt(data.step_goal)} steps. This walk is ${sign}${fmt(r.step_error)} steps (${sign}${fmt(r.step_error_pct, 2)}%).`;
+    if (data.shortest_steps && data.step_goal < data.shortest_steps)
+      text = `Goal: ${fmt(data.step_goal)} steps, but the shortest walk is already ${fmt(data.shortest_steps)} steps.`;
+    $("goal-text").textContent = text;
+  } else {
+    goal.hidden = true;
+  }
+  $("search-note").textContent =
+    `${r.model} expanded ${fmt(r.nodes_expanded)} of ${fmt(state.info.nodes)} nodes in ${fmt(r.runtime_ms, 1)} ms. ` +
+    `Stride ${fmt(data.stride_m, 2)} m.`;
+
+  const table = $("compare-table");
+  table.hidden = data.routes.length < 2;
+  $("col-diff").textContent = data.step_goal ? "vs. goal" : "Extra";
+  const tbody = table.querySelector("tbody"); tbody.replaceChildren();
+  for (const x of data.routes) {
+    const tr = document.createElement("tr");
+    tr.tabIndex = 0;
+    tr.setAttribute("aria-selected", x.key === state.selected);
+    let diff = "–";
+    if (x.found && data.step_goal) diff = `${x.step_error_pct > 0 ? "+" : ""}${fmt(x.step_error_pct, 1)}%`;
+    else if (x.found && data.shortest_m) diff = `+${fmt(100 * (x.distance_m - data.shortest_m) / data.shortest_m, 1)}%`;
+    tr.innerHTML = `<td><span class="swatch" style="background:${MODEL_COLORS[x.key]}"></span>${escapeHtml(x.model)}</td>` +
+      `<td>${x.found ? fmt(x.steps) : "none"}</td><td>${diff}</td><td>${fmt(x.nodes_expanded)}</td><td>${fmt(x.runtime_ms, 1)}</td>`;
+    const select = () => { if (x.found) { state.selected = x.key; render(); } };
+    tr.addEventListener("click", select);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(); } });
+    tbody.appendChild(tr);
+  }
+}
+
+// ---------- map interaction ----------
+function setupMapEvents() {
+  const svg = $("map");
+  let drag = null;
+  svg.addEventListener("pointerdown", (e) => {
+    drag = { x: e.clientX, y: e.clientY, view: { ...state.view }, moved: false };
+    svg.setPointerCapture(e.pointerId);
+  });
+  svg.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; svg.classList.add("panning"); }
+    if (drag.moved) {
+      const s = drag.view.w / svg.clientWidth;
+      setView({ ...drag.view, x: drag.view.x - dx * s, y: drag.view.y - dy * s });
+    }
+  });
+  svg.addEventListener("pointerup", (e) => {
+    if (drag && !drag.moved) {
+      const [x, y] = svgPoint(e);
+      const [lat, lon] = state.project.toLatLon(x, y);
+      placeFromMap(lat, lon);
+    }
+    drag = null; svg.classList.remove("panning");
+  });
+  svg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const [x, y] = svgPoint(e);
+    zoomAt(e.deltaY > 0 ? 1.15 : 1 / 1.15, x, y);
+  }, { passive: false });
+  const centre = () => [state.view.x + state.view.w / 2, state.view.y + state.view.h / 2];
+  $("zoom-in").addEventListener("click", () => zoomAt(1 / 1.4, ...centre()));
+  $("zoom-out").addEventListener("click", () => zoomAt(1.4, ...centre()));
+  $("zoom-reset").addEventListener("click", fitView);
+  window.addEventListener("resize", () => setView(state.view));
+}
+
+async function init() {
+  try {
+    const res = await fetch("/api/info");
+    state.info = await res.json();
+  } catch (e) {
+    $("map-hint").textContent = "Can't reach the TrekTech server. Start it with python3 app.py.";
+    return;
+  }
+  const info = state.info;
+  state.project = makeProjection(info.network);
+  $("network").setAttribute("d", pathFrom(info.network));
+  $("boundary").setAttribute("d", pathFrom([info.boundary], true));
+  for (const b of info.buildings) state.buildingsByName.set(b.name.toLowerCase(), b);
+  $("buildings").replaceChildren(...info.buildings.map((b) => new Option(b.name)));
+  if (!info.buildings.length) {
+    $("from-name").placeholder = $("to-name").placeholder = "Click the map to choose";
+  }
+  fillModels(); updateStrideField(); fitView(); updateHint(); setupMapEvents();
+
+  $("plan").addEventListener("submit", findRoute);
+  $("pick-from").addEventListener("click", () => setPicking("start"));
+  $("pick-to").addEventListener("click", () => setPicking("goal"));
+  $("from-name").addEventListener("change", (e) => placeFromName("start", e.target));
+  $("to-name").addEventListener("change", (e) => placeFromName("goal", e.target));
+  $("steps").addEventListener("input", fillModels);
+  $("model").addEventListener("change", updateWeightField);
+  $("compare").addEventListener("change", updateWeightField);
+  $("explored").addEventListener("change", () => { drawExplored(); drawLegend(); });
+  $("weight").addEventListener("input", () => { $("weight-out").textContent = Number($("weight").value).toFixed(1); });
+  $("stride-mode").addEventListener("change", updateStrideField);
+  $("stride-value").addEventListener("input", (e) => {
+    if ($("stride-mode").value === "height") e.target.dataset.height = e.target.value;
+    if ($("stride-mode").value === "custom") e.target.dataset.stride = e.target.value;
+  });
+}
+init();
+</script>
+</body>
+</html>
