@@ -1,4 +1,4 @@
-# TrekTech: Step-Goal Walking Routes at Texas Tech
+# TrekTech: StepGoal Walking Routes at Texas Tech
 
 CS 3368 Introduction to Artificial Intelligence, Texas Tech University
 Team FollowThru: Ebun Olowolayemo and Emmanuel Ojo
